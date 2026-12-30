@@ -23,6 +23,8 @@ const STATIC_PALETTE = [
   ["sepal", [88, 132, 80], true],
   ["cr_ctr", [212, 196, 120], true], ["cr_stam", [168, 150, 80], true],
   ["daisy_ctr", [246, 190, 40], true], ["daisy_ring", [206, 138, 28], true],
+  ["letter_paper", [248, 242, 230], false], ["letter_edge", [226, 176, 180], false],
+  ["letter_ink", [150, 40, 76], false],
   ["tag_plate", [248, 242, 230], false], ["tag_border", [226, 176, 180], false],
   ["tag_text", [150, 40, 76], false], ["tag_gold", [212, 172, 96], false],
   ["tag_string", [236, 226, 204], false],
@@ -213,8 +215,8 @@ export const FLOWER_COLORS = {
   Yellow: [250, 204, 70], Ivory: [246, 236, 212], White: [250, 250, 246],
   Lilac: [190, 154, 226], Purple: [124, 70, 178],
 };
-export const MIXED = "Mixed pinks";
-export const MIXED_SET = ["Dusty pink", "Blush", "Deep rose"];
+export const MIXED = "Romantic mix";
+export const MIXED_SET = ["Red", "Pink", "Ivory"];
 export const FLOWER_SWATCHES = [MIXED, ...Object.keys(FLOWER_COLORS)];
 export const FLOWER_KINDS = {
   Roses: ["Mixed pinks", 1.0], Blossoms: ["Ivory", 0.95],
@@ -238,9 +240,9 @@ export const BOW_COLORS = {
 
 const defaultColors = () => Object.fromEntries(Object.entries(FLOWER_KINDS).map(([k, v]) => [k, v[0]]));
 export const DEFAULT_DESIGN = {
-  kinds: ["Roses", "Blossoms"], colors: defaultColors(), babys_breath: true, intensity: 0.5,
-  size: "Large", wrap_style: "Paper", wrap_texture: "Two-tone", wrap_color: "Blush",
-  bow_style: "Bow", bow_color: "Rose",
+  kinds: ["Roses"], colors: { ...defaultColors(), Roses: MIXED }, babys_breath: false, intensity: 0.5,
+  size: "Large", wrap_style: "Paper", wrap_texture: "Two-tone", wrap_color: "Cream",
+  bow_style: "Bow", bow_color: "Pink",
 };
 export function copyDesign(d) {
   return { ...d, kinds: [...d.kinds], colors: { ...d.colors } };
@@ -689,11 +691,40 @@ function buildBouquet(design) {
   const heads = [];
   const kinds = D.kinds.length ? D.kinds : ["Roses"];
   const [slots, nRings] = domeSlots(R);
+  const colorRng = rng(8);
+  const mixedOrder = {};
+  for (const kind of kinds) {
+    if (D.colors[kind] !== MIXED) continue;
+    const order = Array.from({ length: slots.length }, (_, i) => i % MIXED_SET.length);
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(colorRng.next() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    mixedOrder[kind] = order;
+  }
+  const motifColors = new Map();
+  if (mixedOrder.Roses) {
+    const yaw0 = rad(35), cy = Math.cos(yaw0), sy = Math.sin(yaw0);
+    const projected = slots.map(([polar, az, ring], si) => {
+      const axis = dirFromAngles(polar, az);
+      return { si, ring, sx: cy * axis[0] + sy * axis[2], sz: -sy * axis[0] + cy * axis[2] };
+    });
+    const lower = projected.filter((p) => p.ring === nRings && p.sz >= 0.5).sort((a, b) => a.sx - b.sx);
+    if (lower.length >= 4) {
+      for (const p of lower.slice(0, 3)) motifColors.set(p.si, "Ivory");
+      motifColors.set(lower[3].si, "Pink");
+    }
+    const upper = projected.filter((p) => p.ring === nRings - 1 && p.sz >= 0.5)
+      .sort((a, b) => Math.abs(a.sx) - Math.abs(b.sx));
+    for (const p of upper.slice(0, 2)) motifColors.set(p.si, "Red");
+  }
   const baseScale = { 13: 0.86, 18: 0.95 }[R] || 1.0;
   slots.forEach(([polar, az, ring], si) => {
     const kind = si === 0 ? kinds[0] : kinds[(si + ring) % kinds.length];
     const variants = ramps[kind];
-    const colors = variants[(si + 2 * ring) % variants.length];
+    let variant = mixedOrder[kind] ? mixedOrder[kind][si] : 0;
+    if (kind === "Roses" && motifColors.has(si)) variant = MIXED_SET.indexOf(motifColors.get(si));
+    const colors = variants[variant];
     let size = FLOWER_KINDS[kind][1] * baseScale;
     if (si === 0) size *= kind === "Roses" ? 1.15 : 1.05;
     else if (ring === nRings) size *= 0.84;
@@ -705,16 +736,6 @@ function buildBouquet(design) {
     g.paint(pos, M, rr, fn);
     heads.push([sub(pos, mul(axis, 3.0 * size)), axis]);
   });
-
-  if (kinds.includes("Roses")) {
-    for (let i = 0; i < 4; i++) {
-      const axis = dirFromAngles(18 + 0.2 * R, 36 + i * 90);
-      const pos = add(C, mul(axis, R + 5.5));
-      const [fn, rr] = budFn(0.85, ramps.Roses[i % ramps.Roses.length]);
-      g.paint(pos, frameFromUp(axis), rr, fn);
-      heads.push([pos, axis]);
-    }
-  }
 
   if (D.babys_breath) {
     for (let ri = 1; ri <= nRings; ri++) {
@@ -780,7 +801,7 @@ function buildBouquet(design) {
 
   const [rfn, knot] = ribbonFn(L, D.bow_style);
   g.paintWorld([-ext, -4, -ext], [ext, L.y1 + 10, ext], rfn);
-  return { g, knot, pal };
+  return { g, knot, pal, flowerCenter: [...C], flowerRadius: R };
 }
 
 // ---------------------------------------------------------------- the tag
@@ -966,7 +987,7 @@ export function studMesh(radius = 0.3, height = 0.2, sides = 8) {
 // ---------------------------------------------------------------- scenes
 export function buildScene(design) {
   const t0 = performance.now();
-  const { g, knot, pal } = buildBouquet(design);
+  const { g, knot, pal, flowerCenter, flowerRadius } = buildBouquet(design);
   const mesh = meshGrid(g, true, pal);
   const { nx, ny, nz, data, lo } = g;
   let mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
@@ -977,7 +998,10 @@ export function buildScene(design) {
           const c = [x + lo[0], y + lo[1], z + lo[2]];
           for (let i = 0; i < 3; i++) { if (c[i] < mn[i]) mn[i] = c[i]; if (c[i] + 1 > mx[i]) mx[i] = c[i] + 1; }
         }
+  const letterY = flowerCenter[1] + flowerRadius;
+  const viewTop = Math.max(mx[1], letterY + 96 * 0.19 / 2);
   const center = [0, 1, 2].map((i) => (mn[i] + mx[i]) / 2);
+  center[1] = (viewTop + mn[1]) / 2;
   let width = 0;
   for (let x = 0; x < nx; x++)
     for (let y = 0; y < ny; y++)
@@ -986,14 +1010,27 @@ export function buildScene(design) {
           const d = Math.hypot(x + lo[0] + 0.5 - center[0], z + lo[2] + 0.5 - center[2]);
           if (d > width) width = d;
         }
-  const height = mx[1] - mn[1];
+  const height = viewTop - mn[1];
   const radius = norm(sub(mx, mn)) / 2;
   const frameH = Math.max(height, FRAME_MIN_HEIGHT);
   const camDist = frameH / FILL_FRACTION / 2 / Math.tan(rad(CAMERA_FOV_DEG) / 2);
   return {
-    mesh, knot, center, radius, camDist, height: frameH, width: 2 * width,
+    mesh, knot, flowerCenter, letterY, center, radius, camDist, height: frameH, width: 2 * width,
     ms: performance.now() - t0,
   };
+}
+
+export function buildLetter(scene) {
+  const width = 96, height = 56, pixel = 0.19;
+  const x0 = -width / 2, y0 = -height / 2;
+  const anchor = [scene.flowerCenter[0], scene.letterY, scene.flowerCenter[2] + 6];
+  const sheet = new VoxelGrid([x0, y0, 0], [x0 + width, y0 + height, 3], pixel, anchor);
+  const edge = STATIC.index.letter_edge, paper = STATIC.index.letter_paper;
+  for (let x = 0; x < width; x++) for (let y = 0; y < height; y++) {
+    sheet.data[sheet.idx(x, y, 0)] = edge;
+    if (x > 0 && x < width - 1 && y > 0 && y < height - 1) sheet.data[sheet.idx(x, y, 1)] = paper;
+  }
+  return { mesh: meshGrid(sheet, false, STATIC), pivot: anchor };
 }
 
 export function makeTag(scene, text) {

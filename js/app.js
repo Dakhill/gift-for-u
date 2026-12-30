@@ -211,7 +211,7 @@ function updateBar() {
 function action(id) {
   st.lastInput = performance.now();
   switch (id) {
-    case "pause": st.paused = !st.paused; toast(st.paused ? "Paused" : "Playing"); break;
+    case "pause": st.paused = !st.paused; toast(st.paused ? "وقفت" : "ولت تدور"); break;
     case "slower": st.speed = Math.max(0, st.speed - 4); break;
     case "faster": st.speed = Math.min(180, st.speed + 4); break;
     case "reverse": st.dir = -st.dir; toast("Direction reversed"); break;

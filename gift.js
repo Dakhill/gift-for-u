@@ -51,6 +51,7 @@ try {
 }
 
 let scene = null;
+let letter = null;
 let yaw = 0.61;
 let pitch = 8;
 let last = performance.now();
@@ -90,8 +91,12 @@ function frame(now) {
   last = now;
   if (!paused && !pointer) yaw += dt * 0.12;
   const [width, height] = resize();
+  const letterModel = M4.mul(
+    M4.mul(M4.translate(letter.pivot), M4.rotZ(Math.PI / 2)),
+    M4.translate(letter.pivot.map((value) => -value)),
+  );
   renderer.render({ width, height, yaw, pitchDeg: pitch, zoom: 1, focus: [0, 0, 0],
-    distMul: 1.04, partModels: { bouquet: M4.eye() }, shadows: true, view: scene });
+    distMul: 1.04, partModels: { bouquet: M4.eye(), letter: letterModel }, shadows: true, view: scene });
 }
 
 canvas.addEventListener("pointerdown", (event) => {
@@ -133,7 +138,9 @@ document.addEventListener("keydown", (event) => {
 
 build().then((built) => {
   scene = built;
+  letter = G.buildLetter(built);
   renderer.setPart("bouquet", built.mesh);
+  renderer.setPart("letter", letter.mesh);
   requestAnimationFrame(frame);
 }).catch((error) => {
   console.error(error);
