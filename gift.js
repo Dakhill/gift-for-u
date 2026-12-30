@@ -58,6 +58,63 @@ let last = performance.now();
 let pointer = null;
 let paused = false;
 
+function openMessage() {
+  if (!overlay.hidden) return;
+  paused = true;
+  overlay.hidden = false;
+  document.querySelector("#closeMessage").focus();
+}
+
+function letterPolygon() {
+  if (!scene || !letter) return null;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  const aspect = width / Math.max(height, 1);
+  const fit = Math.max(1, scene.width / 0.82 / aspect / (scene.height / 0.7));
+  const dist = (scene.camDist * fit * 1.04);
+  const elevation = ((14 + pitch) * Math.PI) / 180;
+  const eye = [0, dist * Math.sin(elevation), dist * Math.cos(elevation)];
+  const normalize = (v) => {
+    const length = Math.hypot(...v) || 1;
+    return v.map((value) => value / length);
+  };
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const forward = normalize(eye.map((value) => -value));
+  const right = normalize(cross(forward, [0, 1, 0]));
+  const up = cross(right, forward);
+  const scale = 1 / Math.tan(15 * Math.PI / 180);
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const anchor = letter.pivot;
+  const bounds = [[-9.12, -5.32], [9.12, -5.32], [9.12, 5.32], [-9.12, 5.32]];
+
+  return bounds.map(([dx, dy]) => {
+    const point = [anchor[0] - dy, anchor[1] + dx, anchor[2]];
+    const relative = point.map((value, i) => value - scene.center[i]);
+    const rotated = [cy * relative[0] + sy * relative[2], relative[1], -sy * relative[0] + cy * relative[2]];
+    const fromEye = rotated.map((value, i) => value - eye[i]);
+    const viewX = dot(right, fromEye);
+    const viewY = dot(up, fromEye);
+    const viewZ = -dot(forward, fromEye);
+    const clipW = -viewZ;
+    const ndcX = (scale / aspect) * viewX / clipW;
+    const ndcY = scale * viewY / clipW;
+    return [(ndcX + 1) * width / 2, (1 - ndcY) * height / 2];
+  });
+}
+
+function pointOnLetter(x, y) {
+  const polygon = letterPolygon();
+  if (!polygon) return false;
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const [xi, yi] = polygon[i];
+    const [xj, yj] = polygon[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
 function build() {
   return new Promise((resolve, reject) => {
     try {
@@ -100,39 +157,50 @@ function frame(now) {
 }
 
 canvas.addEventListener("pointerdown", (event) => {
-  pointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, moved: false };
   canvas.setPointerCapture(event.pointerId);
 });
 canvas.addEventListener("pointermove", (event) => {
   if (!pointer || pointer.id !== event.pointerId) return;
-  yaw += (event.clientX - pointer.x) * 0.008;
-  pitch = Math.max(-8, Math.min(26, pitch + (event.clientY - pointer.y) * 0.16));
+  const dx = event.clientX - pointer.x;
+  const dy = event.clientY - pointer.y;
+  if (Math.hypot(event.clientX - pointer.startX, event.clientY - pointer.startY) > 8) pointer.moved = true;
+  yaw += dx * 0.008;
+  pitch = Math.max(-8, Math.min(26, pitch + dy * 0.16));
   pointer.x = event.clientX;
   pointer.y = event.clientY;
 });
-canvas.addEventListener("pointerup", () => { pointer = null; });
+canvas.addEventListener("pointerup", (event) => {
+  if (!pointer || pointer.id !== event.pointerId) return;
+  const wasTap = !pointer.moved;
+  pointer = null;
+  const rect = canvas.getBoundingClientRect();
+  if (wasTap && pointOnLetter(event.clientX - rect.left, event.clientY - rect.top)) openMessage();
+});
 canvas.addEventListener("pointercancel", () => { pointer = null; });
-
-document.querySelector("#openMessage").addEventListener("click", () => {
-  paused = true;
-  overlay.hidden = false;
-  document.querySelector("#closeMessage").focus();
+canvas.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+    openMessage();
+  }
 });
 document.querySelector("#closeMessage").addEventListener("click", () => {
   overlay.hidden = true;
   paused = false;
-  document.querySelector("#openMessage").focus();
+  canvas.focus();
 });
 overlay.addEventListener("click", (event) => {
   if (event.target === overlay) {
     overlay.hidden = true;
     paused = false;
+    canvas.focus();
   }
 });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !overlay.hidden) {
     overlay.hidden = true;
     paused = false;
+    canvas.focus();
   }
 });
 
